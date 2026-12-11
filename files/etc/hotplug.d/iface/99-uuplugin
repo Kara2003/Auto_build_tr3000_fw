@@ -1,0 +1,15 @@
+#!/bin/sh
+# 当 WAN 口拿到 IP 上线时，如果 UU 加速器已启用但主程序尚未运行（例如开机抢跑在 WAN 联网之前导致首次下载失败），自动延迟补拉起
+[ "$ACTION" = "ifup" ] || exit 0
+[ "$INTERFACE" = "wan" ] || exit 0
+[ -x /etc/init.d/uuplugin ] || exit 0
+
+# 主程序已在运行则直接退出，不影响正常联网与续租
+if pidof uuplugin >/dev/null 2>&1; then
+  exit 0
+fi
+
+# 仅当服务处于启用状态时在后台延迟 2 秒补启动，避免阻塞 netifd
+if /etc/init.d/uuplugin enabled 2>/dev/null; then
+  (sleep 2; /etc/init.d/uuplugin restart) >/dev/null 2>&1 &
+fi

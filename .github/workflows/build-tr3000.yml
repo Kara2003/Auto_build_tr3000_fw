@@ -71,7 +71,7 @@ jobs:
 
       - name: Add third-party feeds and patch 112M DTS
         run: |
-          sed -i 's/\r$//' scripts/customize.sh files/etc/modules.conf files/etc/uci-defaults/99-custom-defaults configs/cudy_tr3000_v1_112m.config
+          sed -i 's/\r$//' scripts/customize.sh files/etc/modules.conf files/etc/uci-defaults/99-custom-defaults files/etc/hotplug.d/iface/99-uuplugin configs/cudy_tr3000_v1_112m.config
           chmod +x scripts/customize.sh
           ./scripts/customize.sh openwrt
 
@@ -102,6 +102,7 @@ jobs:
             rm -f openwrt/files/etc/modules.conf
           fi
           chmod +x openwrt/files/etc/uci-defaults/99-custom-defaults
+          chmod +x openwrt/files/etc/hotplug.d/iface/99-uuplugin
 
           cp configs/cudy_tr3000_v1_112m.config openwrt/.config
           cd openwrt
@@ -118,7 +119,8 @@ jobs:
             CONFIG_PACKAGE_luci-app-vantage \
             CONFIG_PACKAGE_luci-app-uugamebooster \
             CONFIG_PACKAGE_libstdcpp \
-            CONFIG_PACKAGE_luci-app-filemanager; do
+            CONFIG_PACKAGE_luci-app-filemanager \
+            CONFIG_PACKAGE_luci-app-advanced; do
             if grep -q "^${sym}=y$" .config; then
               echo "[OK] ${sym}=y"
             else
@@ -352,7 +354,7 @@ jobs:
           - **LAN IP**: \`${{ inputs.lan_ip }}\`
           - **WED**: \`${{ inputs.enable_wed }}\`
           - **Toolchain Cache Hit**: \`${{ steps.restore-toolchain.outputs.cache-hit || 'false' }}\`
-          - **Pre-installed**: \`luci-app-nikki\`, \`luci-theme-vantage\`, \`luci-app-vantage\`, \`luci-app-uugamebooster\`, \`luci-app-filemanager\`, \`luci-app-ttyd\`, \`luci-app-upnp\`, \`zram-swap\`
+          - **Pre-installed**: \`luci-app-nikki\`, \`luci-theme-vantage\`, \`luci-app-vantage\`, \`luci-app-uugamebooster\`, \`luci-app-filemanager\`, \`luci-app-advanced\`, \`luci-app-ttyd\`, \`luci-app-upnp\`, \`zram-swap\`
           EOF
           )
           gh release create "${TAG}" artifact/* \

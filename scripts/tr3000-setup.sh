@@ -1,0 +1,266 @@
+#!/bin/sh
+# ==============================================================================
+# Cudy TR3000 (ImmortalWrt 24.10 / OpenWrt 24.10 & 25.12) SSH 一键装机脚本
+#
+# 功能：在任意已刷好基础固件的路由器上，自动在线安装并配置：
+#   1. 中文语言包 / 文件管理 / ttyd / UPnP / ZRAM / TProxy & FullCone 内核依赖
+#   2. Nikki (Mihomo 透明代理) 官方软件源与插件
+#   3. Vantage 主题 + 仪表盘，并自动设为默认主题与默认首页
+#   4. 网易 UU 加速器 (lmq8267 版，支持主机/PC/手机)
+#   5. 主机名 VSnet / 东八区 / 软硬流量卸载 / MT7915E WED 无线硬件卸载
+#
+# 用法（SSH 登录路由器后执行）：
+#   sh tr3000-setup.sh
+#
+# 可选环境变量：
+#   GH_PROXY="https://gh-proxy.com/"   # 国内直连 GitHub 慢时可加代理前缀
+#   HOSTNAME_VAL="VSnet"               # 自定义主机名（默认 VSnet）
+#   ENABLE_WED="1"                     # 是否开启 MT7915E WED（默认 1 开启，0 关闭）
+#   SET_LAN_IP=""                      # 如需顺便改 LAN IP 可填 "192.168.31.1"（默认不改以免断 SSH）
+# ==============================================================================
+
+set -eu
+
+GH_PROXY="${GH_PROXY:-}"
+HOSTNAME_VAL="${HOSTNAME_VAL:-VSnet}"
+ENABLE_WED="${ENABLE_WED:-1}"
+SET_LAN_IP="${SET_LAN_IP:-}"
+TMP_DIR="/tmp/tr3000-setup"
+
+log()  { printf '\n\033[1;32m>>> %s\033[0m\n' "$*"; }
+warn() { printf '\033[1;33m[WARN] %s\033[0m\n' "$*"; }
+err()  { printf '\033[1;31m[ERROR] %s\033[0m\n' "$*" >&2; }
+
+if [ "$(id -u)" -ne 0 ]; then
+  err "请使用 root 身份执行此脚本。"
+  exit 1
+fi
+
+# 统一处理 GH_PROXY 末尾斜杠
+if [ -n "${GH_PROXY}" ]; then
+  case "${GH_PROXY}" in
+    */) ;;
+    *) GH_PROXY="${GH_PROXY}/" ;;
+  esac
+  log "已启用 GitHub 加速前缀: ${GH_PROXY}"
+fi
+
+# 检测包管理器（24.10 为 opkg，25.12+ 为 apk）
+if command -v apk >/dev/null 2>&1; then
+  PKG_MGR="apk"
+  PKG_EXT="apk"
+elif command -v opkg >/dev/null 2>&1; then
+  PKG_MGR="opkg"
+  PKG_EXT="ipk"
+else
+  err "未找到 opkg 或 apk 包管理器，无法继续。"
+  exit 1
+fi
+log "检测到包管理器: ${PKG_MGR} (包后缀 .${PKG_EXT})"
+
+pkg_update() {
+  if [ "${PKG_MGR}" = "apk" ]; then
+    apk update
+  else
+    opkg update
+  fi
+}
+
+pkg_install_try() {
+  for p in "$@"; do
+    if [ "${PKG_MGR}" = "apk" ]; then
+      apk add "$p" || warn "安装失败或源中无此包（跳过）: $p"
+    else
+      opkg install "$p" || warn "安装失败或源中无此包（跳过）: $p"
+    fi
+  done
+}
+
+pkg_install_local() {
+  if [ "${PKG_MGR}" = "apk" ]; then
+    apk add --allow-untrusted "$@"
+  else
+    opkg install "$@"
+  fi
+}
+
+fetch_file() {
+  url="$1"
+  out="$2"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 3 --connect-timeout 15 -o "${out}" "${url}"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -T 20 -O "${out}" "${url}"
+  else
+    uclient-fetch -q -T 20 -O "${out}" "${url}"
+  fi
+}
+
+fetch_gh_release_assets() {
+  repo="$1"
+  pattern="$2"
+  api_json="${TMP_DIR}/release_$(echo "${repo}" | tr '/' '_').json"
+
+  # 优先直连 GitHub API，失败时回退到 GH_PROXY（如有）
+  if ! fetch_file "https://api.github.com/repos/${repo}/releases/latest" "${api_json}"; then
+    if [ -n "${GH_PROXY}" ]; then
+      fetch_file "${GH_PROXY}https://api.github.com/repos/${repo}/releases/latest" "${api_json}"
+    else
+      err "无法访问 GitHub API (${repo})。如当前无代理，请加 GH_PROXY 前缀重试。"
+      return 1
+    fi
+  fi
+
+  ucode -l fs -e "
+    let d = json(readfile('${api_json}'));
+    let re = /${pattern}/;
+    for (let a in (d.assets || [])) {
+      if (a.name && match(a.name, re) && a.browser_download_url) {
+        print(a.browser_download_url, '\n');
+      }
+    }
+  "
+}
+
+rm -rf "${TMP_DIR}"
+mkdir -p "${TMP_DIR}"
+
+# ------------------------------------------------------------------------------
+# 1. 更新官方源并安装基础组件与内核依赖
+# ------------------------------------------------------------------------------
+log "[1/5] 更新软件源并安装基础组件与内核依赖"
+pkg_update
+pkg_install_try \
+  ca-bundle curl \
+  luci-i18n-base-zh-cn luci-i18n-firewall-zh-cn \
+  luci-app-filemanager luci-i18n-filemanager-zh-cn \
+  luci-app-ttyd luci-i18n-ttyd-zh-cn \
+  luci-app-upnp luci-i18n-upnp-zh-cn \
+  kmod-nft-tproxy kmod-nft-socket kmod-inet-diag kmod-tun kmod-nft-fullcone \
+  ip-full zram-swap ethtool nano libstdcpp6
+
+# ------------------------------------------------------------------------------
+# 2. 安装 Nikki (Mihomo) 官方源与插件
+# ------------------------------------------------------------------------------
+log "[2/5] 添加 Nikki 官方软件源并安装 nikki"
+NIKKI_FEED_URL="${GH_PROXY}https://github.com/nikkinikki-org/OpenWrt-nikki/raw/refs/heads/main/feed.sh"
+if fetch_file "${NIKKI_FEED_URL}" "${TMP_DIR}/nikki-feed.sh"; then
+  sh "${TMP_DIR}/nikki-feed.sh"
+  pkg_update
+  pkg_install_try nikki luci-app-nikki luci-i18n-nikki-zh-cn
+else
+  warn "拉取 Nikki feed.sh 失败，请检查网络或配置 GH_PROXY 后重试。"
+fi
+
+# ------------------------------------------------------------------------------
+# 3. 安装 Vantage 主题 + 仪表盘，并设为默认首页
+# ------------------------------------------------------------------------------
+log "[3/5] 下载并安装 Vantage 主题与实时仪表盘"
+VANTAGE_URLS=$(fetch_gh_release_assets "anothaDev/luci-theme-vantage" "^luci-(theme|app)-vantage.*\\.${PKG_EXT}\$" || true)
+if [ -n "${VANTAGE_URLS}" ]; then
+  VANTAGE_FILES=""
+  for u in ${VANTAGE_URLS}; do
+    fn="${TMP_DIR}/$(basename "${u}")"
+    echo "Downloading ${u} ..."
+    fetch_file "${GH_PROXY}${u}" "${fn}"
+    VANTAGE_FILES="${VANTAGE_FILES} ${fn}"
+  done
+  # shellcheck disable=SC2086
+  pkg_install_local ${VANTAGE_FILES}
+
+  VANTAGE_MENU="/usr/share/luci/menu.d/luci-app-vantage.json"
+  if [ -f "${VANTAGE_MENU}" ]; then
+    ucode -l fs -e "
+      let f = '${VANTAGE_MENU}';
+      let d = json(readfile(f));
+      for (let k in d) {
+        if (type(d[k]) == 'object' && index(k, 'admin/') == 0 && length(split(k, '/')) == 2) {
+          d[k].order = 0;
+        }
+      }
+      writefile(f, sprintf('%.2J\n', d));
+    "
+    echo "已将 Vantage 仪表盘设为默认首页 (order: 0)"
+  fi
+else
+  warn "未找到匹配 .${PKG_EXT} 的 Vantage Release 包，跳过安装。"
+fi
+
+# ------------------------------------------------------------------------------
+# 4. 安装网易 UU 加速器 (lmq8267)
+# ------------------------------------------------------------------------------
+log "[4/5] 下载并安装网易 UU 加速器 (luci-app-uugamebooster)"
+UU_URLS=$(fetch_gh_release_assets "lmq8267/luci-app-uugamebooster" "^luci-app-uugamebooster.*\\.${PKG_EXT}\$" || true)
+if [ -n "${UU_URLS}" ]; then
+  for u in ${UU_URLS}; do
+    fn="${TMP_DIR}/$(basename "${u}")"
+    echo "Downloading ${u} ..."
+    fetch_file "${GH_PROXY}${u}" "${fn}"
+    pkg_install_local "${fn}"
+    break
+  done
+  chmod +x /etc/init.d/uuplugin 2>/dev/null || true
+  # 写入 WAN 上线热插拔钩子：解决开机抢跑在 WAN 联网前导致首次下载 uu.tar.gz 失败的问题
+  mkdir -p /etc/hotplug.d/iface
+  cat > /etc/hotplug.d/iface/99-uuplugin <<'EOF'
+#!/bin/sh
+[ "$ACTION" = "ifup" ] || exit 0
+[ "$INTERFACE" = "wan" ] || exit 0
+[ -x /etc/init.d/uuplugin ] || exit 0
+pidof uuplugin >/dev/null 2>&1 && exit 0
+if /etc/init.d/uuplugin enabled 2>/dev/null; then
+  (sleep 2; /etc/init.d/uuplugin restart) >/dev/null 2>&1 &
+fi
+EOF
+  chmod +x /etc/hotplug.d/iface/99-uuplugin
+else
+  warn "未找到匹配 .${PKG_EXT} 的 luci-app-uugamebooster Release 包，跳过安装。"
+fi
+
+# ------------------------------------------------------------------------------
+# 5. 应用系统配置、Vantage 主题、软硬卸载与 MT7915E WED
+# ------------------------------------------------------------------------------
+log "[5/5] 应用系统配置、软硬流量卸载与 WED 无线硬件卸载"
+uci set system.@system[0].hostname="${HOSTNAME_VAL}"
+uci set system.@system[0].timezone='CST-8'
+uci set system.@system[0].zonename='Asia/Shanghai'
+uci commit system
+
+uci set luci.main.lang='zh_cn'
+if [ -d /www/luci-static/vantage ]; then
+  uci set luci.main.mediaurlbase='/luci-static/vantage'
+fi
+uci commit luci
+
+uci set firewall.@defaults[0].flow_offloading='1'
+uci set firewall.@defaults[0].flow_offloading_hw='1'
+uci commit firewall
+
+if [ "${ENABLE_WED}" = "1" ]; then
+  if [ -f /etc/modules.conf ]; then
+    grep -q "^options mt7915e wed_enable=Y" /etc/modules.conf 2>/dev/null || \
+      echo "options mt7915e wed_enable=Y" >> /etc/modules.conf
+  else
+    echo "options mt7915e wed_enable=Y" > /etc/modules.conf
+  fi
+  grep -q "^/etc/modules.conf$" /etc/sysupgrade.conf 2>/dev/null || \
+    echo "/etc/modules.conf" >> /etc/sysupgrade.conf
+  echo "已写入 /etc/modules.conf (options mt7915e wed_enable=Y) 并加入升级保留列表"
+fi
+
+if [ -n "${SET_LAN_IP}" ]; then
+  uci set network.lan.ipaddr="${SET_LAN_IP}"
+  uci commit network
+  warn "已将 LAN IP 设为 ${SET_LAN_IP}，重启路由器后生效。"
+fi
+
+rm -rf "${TMP_DIR}" /tmp/luci-indexcache*
+/etc/init.d/rpcd restart 2>/dev/null || true
+/etc/init.d/uhttpd restart 2>/dev/null || true
+/etc/init.d/firewall reload 2>/dev/null || true
+
+log "全部安装与配置完成！"
+echo "提示："
+echo "  1. 请重启一次路由器（reboot），使 WED 无线硬件卸载和内核模块完全生效。"
+echo "  2. 如需修改 LAN IP 为 192.168.31.1，可在网页端修改，或重跑时传入 SET_LAN_IP=192.168.31.1。"
+echo "  3. 下次系统内常规升级后，直接再跑一遍本脚本即可秒恢复所有插件与设置。"

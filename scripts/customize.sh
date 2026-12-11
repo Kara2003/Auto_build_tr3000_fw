@@ -4,13 +4,14 @@ set -euo pipefail
 OPENWRT_DIR="${1:-openwrt}"
 cd "${OPENWRT_DIR}"
 
-echo ">>> [1/4] 添加第三方软件源 (nikki / vantage / uugamebooster)"
+echo ">>> [1/4] 添加第三方软件源 (nikki / vantage / uugamebooster / advanced)"
 grep -q "OpenWrt-nikki" feeds.conf.default || \
   echo "src-git nikki https://github.com/nikkinikki-org/OpenWrt-nikki.git;main" >> feeds.conf.default
 
-rm -rf package/vantage package/luci-app-uugamebooster
+rm -rf package/vantage package/luci-app-uugamebooster package/luci-app-advanced
 git clone --depth=1 https://github.com/anothaDev/luci-theme-vantage.git package/vantage
 git clone --depth=1 https://github.com/lmq8267/luci-app-uugamebooster.git package/luci-app-uugamebooster
+git clone --depth=1 https://github.com/sirpdboy/luci-app-advanced.git package/luci-app-advanced
 # 修正 uugamebooster Makefile 依赖写法 (+libstdcpp6 -> +libstdcpp，兼容 OpenWrt 24.10 buildroot)
 find package/luci-app-uugamebooster -name "Makefile" -exec sed -i 's/+libstdcpp6/+libstdcpp/g' {} +
 # 确保 init 脚本在打包前自带可执行权限
