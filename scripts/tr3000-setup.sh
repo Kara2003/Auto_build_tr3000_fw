@@ -286,7 +286,16 @@ if [ "${ENABLE_WED}" = "1" ]; then
 fi
 
 if [ -n "${SET_LAN_IP}" ]; then
-  uci set network.lan.ipaddr="${SET_LAN_IP}"
+  if [ -n "$(uci -q get network.lan.netmask)" ]; then
+    uci set network.lan.ipaddr="${SET_LAN_IP%%/*}"
+  else
+    uci -q delete network.lan.ipaddr
+    uci -q delete network.lan.netmask
+    case "${SET_LAN_IP}" in
+      */*) uci add_list network.lan.ipaddr="${SET_LAN_IP}" ;;
+      *)   uci add_list network.lan.ipaddr="${SET_LAN_IP}/24" ;;
+    esac
+  fi
   uci commit network
   warn "已将 LAN IP 设为 ${SET_LAN_IP}，重启路由器后生效。"
 fi

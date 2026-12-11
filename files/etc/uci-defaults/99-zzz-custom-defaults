@@ -1,7 +1,19 @@
 #!/bin/sh
 
 # 1. 设置默认 LAN IP、主机名、时区与中文（文件名 99-zzz-* 确保排在 ImmortalWrt 99-default-settings 之后，避免语言被覆盖回 auto）
-uci set network.lan.ipaddr='__LAN_IP__'
+LAN_IP='__LAN_IP__'
+if [ -n "$(uci -q get network.lan.netmask)" ]; then
+  # OpenWrt 24.10 及更早版本：option ipaddr + option netmask
+  uci set network.lan.ipaddr="${LAN_IP%%/*}"
+else
+  # OpenWrt 25.12+：改用 CIDR 格式（list ipaddr 'x.x.x.x/24'），不带掩码会导致 LAN 与 dnsmasq 失效
+  uci -q delete network.lan.ipaddr
+  uci -q delete network.lan.netmask
+  case "${LAN_IP}" in
+    */*) uci add_list network.lan.ipaddr="${LAN_IP}" ;;
+    *)   uci add_list network.lan.ipaddr="${LAN_IP}/24" ;;
+  esac
+fi
 uci commit network
 
 uci set system.@system[0].hostname='__HOSTNAME__'
