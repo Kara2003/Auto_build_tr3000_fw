@@ -107,6 +107,25 @@ jobs:
           chmod +x openwrt/files/etc/uci-defaults/99-zzz-custom-defaults
           chmod +x openwrt/files/etc/hotplug.d/iface/99-uuplugin
 
+          # 预置 Zashboard 完整版面板到 /etc/nikki/run/ui（免路由器本地下载解压爆 CPU）
+          TMP_ZB=$(mktemp -d)
+          curl -fL --retry 3 --connect-timeout 20 \
+            "https://github.com/Zephyruso/zashboard/releases/latest/download/dist.zip" \
+            -o "${TMP_ZB}/dist.zip"
+          unzip -q "${TMP_ZB}/dist.zip" -d "${TMP_ZB}/extract"
+          mkdir -p openwrt/files/etc/nikki/run/ui
+          if [ -f "${TMP_ZB}/extract/index.html" ]; then
+            cp -a "${TMP_ZB}/extract/." openwrt/files/etc/nikki/run/ui/
+          elif [ -f "${TMP_ZB}/extract/dist/index.html" ]; then
+            cp -a "${TMP_ZB}/extract/dist/." openwrt/files/etc/nikki/run/ui/
+          else
+            echo "[ERROR] Zashboard dist.zip 结构异常，未找到 index.html："
+            find "${TMP_ZB}/extract" -maxdepth 3
+            exit 1
+          fi
+          rm -rf "${TMP_ZB}"
+          ls -lh openwrt/files/etc/nikki/run/ui/index.html
+
           cp configs/cudy_tr3000_v1_112m.config openwrt/.config
           cd openwrt
           make defconfig
