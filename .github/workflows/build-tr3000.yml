@@ -1,12 +1,12 @@
-name: Build ImmortalWrt 24.10 (Cudy TR3000 v1 112M Fast)
+name: Build ImmortalWrt (Cudy TR3000 v1 112M Fast)
 
 on:
   workflow_dispatch:
     inputs:
       branch:
-        description: 'ImmortalWrt 分支'
+        description: 'ImmortalWrt 分支（如 openwrt-25.12 或 openwrt-24.10）'
         required: true
-        default: 'openwrt-24.10'
+        default: 'openwrt-25.12'
         type: string
       hostname:
         description: '路由器主机名'
@@ -183,6 +183,9 @@ jobs:
           )
           CONFIG_HASH=$(sha256sum configs/cudy_tr3000_v1_112m.config | cut -c1-12)
 
+          VER_LABEL=$(printf '%s' "${BRANCH#openwrt-}" | tr -c 'A-Za-z0-9._-' '-' | sed 's/^-*//;s/-*$//')
+          [ -n "${VER_LABEL}" ] || VER_LABEL="custom"
+          echo "ver_label=${VER_LABEL}" >> "$GITHUB_OUTPUT"
           echo "toolchain_hash=${TOOLCHAIN_HASH}" >> "$GITHUB_OUTPUT"
           echo "toolchain_key=tr3000-tc-${CACHE_VER}-${BRANCH}-${TOOLCHAIN_HASH}" >> "$GITHUB_OUTPUT"
           echo "dl_prefix_cfg=tr3000-dl-${CACHE_VER}-${BRANCH}-${CONFIG_HASH}-" >> "$GITHUB_OUTPUT"
@@ -369,7 +372,7 @@ jobs:
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v6
         with:
-          name: ImmortalWrt-24.10-Cudy-TR3000-v1-112M
+          name: ImmortalWrt-${{ steps.cache-keys.outputs.ver_label }}-Cudy-TR3000-v1-112M
           path: artifact/
           retention-days: 14
 
@@ -378,20 +381,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ inputs.branch }}
+          VER_LABEL: ${{ steps.cache-keys.outputs.ver_label }}
           HOSTNAME: ${{ inputs.hostname }}
           LAN_IP: ${{ inputs.lan_ip }}
           ENABLE_WED: ${{ inputs.enable_wed }}
           TC_HIT: ${{ steps.restore-toolchain.outputs.cache-hit || 'false' }}
         run: |
-          TAG="TR3000-24.10-$(TZ=Asia/Shanghai date +%Y%m%d)-r${{ github.run_number }}-${{ github.run_attempt }}"
-          TITLE="ImmortalWrt 24.10 Cudy TR3000 v1 112M (${TAG})"
+          TAG="TR3000-${VER_LABEL}-$(TZ=Asia/Shanghai date +%Y%m%d)-r${{ github.run_number }}-${{ github.run_attempt }}"
+          TITLE="ImmortalWrt ${VER_LABEL} Cudy TR3000 v1 112M (${TAG})"
           NOTES=$(cat <<EOF
           - **Branch**: \`${BRANCH}\`
           - **Hostname**: \`${HOSTNAME}\`
           - **LAN IP**: \`${LAN_IP}\`
           - **WED**: \`${ENABLE_WED}\`
           - **Toolchain Cache Hit**: \`${TC_HIT}\`
-          - **Pre-installed**: \`luci-app-nikki\`, \`luci-theme-vantage\`, \`luci-app-vantage\`, \`luci-app-uugamebooster\`, \`luci-app-filemanager\`, \`luci-app-advanced\`, \`luci-app-ttyd\`, \`luci-app-upnp\`, \`zram-swap\`
+          - **Pre-installed**: \`luci-app-nikki\` (+ Zashboard), \`luci-theme-vantage\`, \`luci-app-vantage\`, \`luci-app-uugamebooster\`, \`luci-app-filemanager\`, \`luci-app-advanced\`, \`luci-app-ttyd\`, \`luci-app-upnp\`, \`kmod-tcp-bbr\`, \`kmod-sched\`, \`zram-swap\`
           EOF
           )
           gh release create "${TAG}" artifact/* \
