@@ -285,21 +285,28 @@ jobs:
           fi
 
       - name: Stage toolchain stamps for cache
-        if: ${{ inputs.use_cache && steps.restore-toolchain.outputs.cache-hit != 'true' }}
+        id: stage-tc
+        if: ${{ inputs.use_cache && !cancelled() && steps.restore-toolchain.outputs.cache-hit != 'true' && steps.dl-after.outcome == 'success' }}
         run: |
-          rm -rf openwrt/staging_dir/host/.target_stamps
-          mkdir -p openwrt/staging_dir/host/.target_stamps
-          for tdir in openwrt/staging_dir/target-*; do
-            [ -d "${tdir}/stamp" ] || continue
-            tname="$(basename "${tdir}")"
-            mkdir -p "openwrt/staging_dir/host/.target_stamps/${tname}"
-            cp -a "${tdir}"/stamp/.tools_* "openwrt/staging_dir/host/.target_stamps/${tname}/" 2>/dev/null || true
-            cp -a "${tdir}"/stamp/.toolchain_* "openwrt/staging_dir/host/.target_stamps/${tname}/" 2>/dev/null || true
-          done
-          ls -la openwrt/staging_dir/host/.target_stamps/* 2>/dev/null || true
+          if compgen -G "openwrt/staging_dir/target-*/stamp/.toolchain_*" >/dev/null || compgen -G "openwrt/staging_dir/toolchain-*/stamp/.toolchain_*" >/dev/null; then
+            rm -rf openwrt/staging_dir/host/.target_stamps
+            mkdir -p openwrt/staging_dir/host/.target_stamps
+            for tdir in openwrt/staging_dir/target-*; do
+              [ -d "${tdir}/stamp" ] || continue
+              tname="$(basename "${tdir}")"
+              mkdir -p "openwrt/staging_dir/host/.target_stamps/${tname}"
+              cp -a "${tdir}"/stamp/.tools_* "openwrt/staging_dir/host/.target_stamps/${tname}/" 2>/dev/null || true
+              cp -a "${tdir}"/stamp/.toolchain_* "openwrt/staging_dir/host/.target_stamps/${tname}/" 2>/dev/null || true
+            done
+            ls -la openwrt/staging_dir/host/.target_stamps/* 2>/dev/null || true
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo ">>> 工具链尚未编通，跳过工具链缓存保存。"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Save Toolchain Cache
-        if: ${{ inputs.use_cache && steps.restore-toolchain.outputs.cache-hit != 'true' }}
+        if: ${{ inputs.use_cache && !cancelled() && steps.stage-tc.outputs.ready == 'true' }}
         continue-on-error: true
         uses: actions/cache/save@v4
         with:

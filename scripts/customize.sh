@@ -13,6 +13,66 @@ git clone --depth=1 https://github.com/anothaDev/luci-theme-vantage.git package/
 git clone --depth=1 https://github.com/lmq8267/luci-app-uugamebooster.git package/luci-app-uugamebooster
 # 修正 uugamebooster Makefile 依赖写法 (+libstdcpp6 -> +libstdcpp，兼容 OpenWrt 24.10 buildroot)
 find package/luci-app-uugamebooster -name "Makefile" -exec sed -i 's/+libstdcpp6/+libstdcpp/g' {} +
+# 确保 init 脚本在打包前自带可执行权限
+find package/luci-app-uugamebooster -path "*/init.d/*" -type f -exec chmod +x {} + 2>/dev/null || true
+# 修正 uugamebooster postinst 在离线打包环境 ($IPKG_INSTROOT 非空) 下直接访问 /etc/init.d/uuplugin 和 br-lan 报错的问题
+python3 - <<'PY'
+import glob, os, re
+
+patched = 0
+guard_make = 'if [ -n "$${IPKG_INSTROOT}" ]; then chmod +x "$${IPKG_INSTROOT}/etc/init.d/uuplugin" 2>/dev/null || true; exit 0; fi'
+
+for mk in glob.glob('package/luci-app-uugamebooster/**/Makefile', recursive=True):
+    with open(mk, 'r', encoding='utf-8', errors='ignore') as f:
+        raw = f.read()
+    content = raw.replace('\r\n', '\n')
+
+    def repl(m):
+        global patched
+        block = m.group(0)
+        print(f"=== Found postinst block in {mk} ===")
+        print(block)
+        if guard_make in block:
+            return block
+        lines = block.splitlines(True)
+        insert_idx = 1
+        if len(lines) > 1 and lines[1].lstrip().startswith('#!'):
+            insert_idx = 2
+        lines.insert(insert_idx, guard_make + '\n')
+        patched += 1
+        new_block = ''.join(lines)
+        print(f"=== Patched postinst block in {mk} ===")
+        print(new_block)
+        return new_block
+
+    new_content = re.sub(
+        r'define\s+Package/[^\n]*/postinst[^\n]*\n.*?^[ \t]*endef',
+        repl,
+        content,
+        flags=re.S | re.M,
+    )
+    if new_content != raw:
+        with open(mk, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(new_content)
+
+guard_sh = 'if [ -n "${IPKG_INSTROOT}" ]; then chmod +x "${IPKG_INSTROOT}/etc/init.d/uuplugin" 2>/dev/null || true; exit 0; fi'
+for root, _, files in os.walk('package/luci-app-uugamebooster'):
+    for fn in files:
+        if fn in ('postinst', 'postinst-pkg'):
+            p = os.path.join(root, fn)
+            with open(p, 'r', encoding='utf-8', errors='ignore') as f:
+                c = f.read().replace('\r\n', '\n')
+            if guard_sh not in c:
+                lines = c.splitlines(True)
+                idx = 1 if (lines and lines[0].lstrip().startswith('#!')) else 0
+                lines.insert(idx, guard_sh + '\n')
+                with open(p, 'w', encoding='utf-8', newline='\n') as f:
+                    f.write(''.join(lines))
+                patched += 1
+                print(f"=== Patched standalone {p} ===")
+
+print(f"Total uugamebooster postinst blocks patched: {patched}")
+PY
 
 echo ">>> [2/4] 调整 Vantage 仪表盘默认首页优先级 (order: 0)"
 VANTAGE_MENU=$(find package/vantage -path "*/menu.d/luci-app-vantage.json" | head -n 1 || true)

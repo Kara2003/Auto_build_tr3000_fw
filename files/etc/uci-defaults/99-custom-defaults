@@ -21,10 +21,11 @@ uci set firewall.@defaults[0].flow_offloading='1'
 uci set firewall.@defaults[0].flow_offloading_hw='1'
 uci commit firewall
 
-# 4. 保留 WED 配置到升级备份列表
+# 4. 保留 WED 配置到升级备份列表，并确保 UU 加速器 init 脚本可执行
 if [ -f /etc/modules.conf ]; then
   grep -q "^/etc/modules.conf$" /etc/sysupgrade.conf 2>/dev/null || echo "/etc/modules.conf" >> /etc/sysupgrade.conf
 fi
+chmod +x /etc/init.d/uuplugin 2>/dev/null || true
 
 rm -f /tmp/luci-indexcache*
 exit 0
