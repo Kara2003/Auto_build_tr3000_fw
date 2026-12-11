@@ -69,7 +69,8 @@ jobs:
         env:
           BRANCH: ${{ inputs.branch }}
         run: |
-          git clone --depth=1 -b "${BRANCH}" https://github.com/immortalwrt/immortalwrt.git openwrt
+          # 使用 --single-branch 保留当前分支完整提交历史（仅多花 ~5 秒），确保 scripts/getver.sh 计算出正确的官方版本号（避免 base-files 显示 1~xxxx）
+          git clone --single-branch -b "${BRANCH}" https://github.com/immortalwrt/immortalwrt.git openwrt
 
       - name: Add third-party feeds and patch 112M DTS
         run: |
