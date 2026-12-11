@@ -6,7 +6,7 @@
 #   1. 中文语言包 / 文件管理 / ttyd / UPnP / ZRAM / TProxy & FullCone 内核依赖
 #   2. Nikki (Mihomo 透明代理) 官方软件源与插件
 #   3. Vantage 主题 + 仪表盘，并自动设为默认主题与默认首页
-#   4. 网易 UU 加速器 (lmq8267 版，支持主机/PC/手机)
+#   4. 网易 UU 加速器 (xiaodoudou 增强版，支持主机/PC/手机 + 与 Nikki 共存)
 #   5. 主机名 VSnet / 东八区 / 软硬流量卸载 / MT7915E WED 无线硬件卸载
 #
 # 用法（SSH 登录路由器后执行）：
@@ -138,8 +138,8 @@ pkg_install_try \
   luci-app-filemanager luci-i18n-filemanager-zh-cn \
   luci-app-ttyd luci-i18n-ttyd-zh-cn \
   luci-app-upnp luci-i18n-upnp-zh-cn \
-  kmod-nft-tproxy kmod-nft-socket kmod-inet-diag kmod-tun kmod-nft-fullcone \
-  iptables-nft iptables-mod-extra ip-full zram-swap ethtool nano libstdcpp6
+  kmod-nft-tproxy kmod-nft-socket kmod-inet-diag kmod-tun kmod-nft-fullcone kmod-ipt-nat \
+  iptables-nft iptables-mod-extra unshare ip-full zram-swap ethtool nano libstdcpp6
 
 # ------------------------------------------------------------------------------
 # 2. 安装 Nikki (Mihomo) 官方源与插件
@@ -202,10 +202,11 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# 4. 安装网易 UU 加速器 (lmq8267)
+# 4. 安装网易 UU 加速器 (xiaodoudou 增强版，支持与 Nikki 共存 + 设备筛选)
 # ------------------------------------------------------------------------------
-log "[4/5] 下载并安装网易 UU 加速器 (luci-app-uugamebooster)"
-UU_URLS=$(fetch_gh_release_assets "lmq8267/luci-app-uugamebooster" "^luci-app-uugamebooster.*\\.${PKG_EXT}\$" || true)
+log "[4/5] 下载并安装网易 UU 加速器 (xiaodoudou/luci-app-uugamebooster)"
+# 精确匹配 _all / -all 架构通用包，避免在 ARM64 (TR3000) 上误拉 x86_64 包
+UU_URLS=$(fetch_gh_release_assets "xiaodoudou/luci-app-uugamebooster" "^luci-app-uugamebooster.*[_-]all\\.${PKG_EXT}\$" || true)
 if [ -n "${UU_URLS}" ]; then
   for u in ${UU_URLS}; do
     fn="${TMP_DIR}/$(basename "${u}")"
@@ -217,15 +218,25 @@ if [ -n "${UU_URLS}" ]; then
     fi
     break
   done
-  chmod +x /etc/init.d/uuplugin 2>/dev/null || true
+  chmod +x /etc/init.d/uugamebooster /etc/init.d/uuplugin 2>/dev/null || true
   # 写入 WAN 上线热插拔钩子：仅在 UCI 启用且未运行时加锁延迟补拉起
   mkdir -p /etc/hotplug.d/iface
   cat > /etc/hotplug.d/iface/99-uuplugin <<'EOF'
 #!/bin/sh
 [ "$ACTION" = "ifup" ] || exit 0
 [ "$INTERFACE" = "wan" ] || exit 0
-[ -x /etc/init.d/uuplugin ] || exit 0
-[ "$(uci -q get uuplugin.@uuplugin[0].enabled)" = "1" ] || exit 0
+UU_INIT=""
+for cand in /etc/init.d/uugamebooster /etc/init.d/uuplugin; do
+  [ -x "${cand}" ] && UU_INIT="${cand}" && break
+done
+[ -n "${UU_INIT}" ] || exit 0
+uu_is_enabled() {
+  for cfg in uugamebooster uuplugin; do
+    [ -f "/etc/config/${cfg}" ] && uci -q show "${cfg}" 2>/dev/null | grep -q "\.enabled='1'" && return 0
+  done
+  return 1
+}
+uu_is_enabled || exit 0
 pidof uuplugin >/dev/null 2>&1 && exit 0
 (
   LOCKDIR="/var/lock/uuplugin-hotplug.lock"
@@ -233,9 +244,9 @@ pidof uuplugin >/dev/null 2>&1 && exit 0
   mkdir "${LOCKDIR}" 2>/dev/null || exit 0
   trap 'rmdir "${LOCKDIR}" 2>/dev/null || true' EXIT
   sleep 10
-  [ "$(uci -q get uuplugin.@uuplugin[0].enabled)" = "1" ] || exit 0
+  uu_is_enabled || exit 0
   pidof uuplugin >/dev/null 2>&1 && exit 0
-  /etc/init.d/uuplugin restart
+  "${UU_INIT}" restart
 ) >/dev/null 2>&1 &
 EOF
   chmod +x /etc/hotplug.d/iface/99-uuplugin

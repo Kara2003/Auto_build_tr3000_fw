@@ -2,17 +2,34 @@
 # 当 WAN 口拿到 IP 上线时，如果 UU 加速器已在 UCI 中启用但主程序尚未运行（开机抢跑在 WAN 联网之前导致首次下载失败），自动安全补拉起
 [ "$ACTION" = "ifup" ] || exit 0
 [ "$INTERFACE" = "wan" ] || exit 0
-[ -x /etc/init.d/uuplugin ] || exit 0
 
-# 仅检查 UCI 启用开关（/etc/init.d/uuplugin enabled 只看 S99 软链，禁用时仍为真）
-[ "$(uci -q get uuplugin.@uuplugin[0].enabled)" = "1" ] || exit 0
+# 解耦检测 init 脚本与 UCI 配置名（兼容 xiaodoudou 与 lmq8267 各种命名组合）
+UU_INIT=""
+for cand in /etc/init.d/uugamebooster /etc/init.d/uuplugin; do
+  if [ -x "${cand}" ]; then
+    UU_INIT="${cand}"
+    break
+  fi
+done
+[ -n "${UU_INIT}" ] || exit 0
+
+uu_is_enabled() {
+  for cfg in uugamebooster uuplugin; do
+    if [ -f "/etc/config/${cfg}" ] && uci -q show "${cfg}" 2>/dev/null | grep -q "\.enabled='1'"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+uu_is_enabled || exit 0
 
 # 主程序已在运行则直接退出，不影响正常联网与续租
 if pidof uuplugin >/dev/null 2>&1; then
   exit 0
 fi
 
-# 非阻塞锁防止多次 WAN 事件并发抢写 /tmp/uu.tar.gz；后台延迟 10 秒待开机首次拉取窗口结束后再二次确认
+# 非阻塞锁防止多次 WAN 事件并发抢写；后台延迟 10 秒待开机首次拉取窗口结束后再二次确认
 (
   LOCKDIR="/var/lock/uuplugin-hotplug.lock"
   mkdir -p /var/lock
@@ -20,7 +37,7 @@ fi
   trap 'rmdir "${LOCKDIR}" 2>/dev/null || true' EXIT
 
   sleep 10
-  [ "$(uci -q get uuplugin.@uuplugin[0].enabled)" = "1" ] || exit 0
+  uu_is_enabled || exit 0
   pidof uuplugin >/dev/null 2>&1 && exit 0
-  /etc/init.d/uuplugin restart
+  "${UU_INIT}" restart
 ) >/dev/null 2>&1 &

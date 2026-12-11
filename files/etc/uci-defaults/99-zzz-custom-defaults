@@ -25,7 +25,7 @@ uci commit firewall
 if [ -f /etc/modules.conf ]; then
   grep -q "^/etc/modules.conf$" /etc/sysupgrade.conf 2>/dev/null || echo "/etc/modules.conf" >> /etc/sysupgrade.conf
 fi
-chmod +x /etc/init.d/uuplugin 2>/dev/null || true
+chmod +x /etc/init.d/uugamebooster /etc/init.d/uuplugin 2>/dev/null || true
 
 rm -f /tmp/luci-indexcache*
 exit 0

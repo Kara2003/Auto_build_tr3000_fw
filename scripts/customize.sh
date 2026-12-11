@@ -10,7 +10,7 @@ grep -q "OpenWrt-nikki" feeds.conf.default || \
 
 rm -rf package/vantage package/luci-app-uugamebooster package/luci-app-advanced
 git clone --depth=1 https://github.com/anothaDev/luci-theme-vantage.git package/vantage
-git clone --depth=1 https://github.com/lmq8267/luci-app-uugamebooster.git package/luci-app-uugamebooster
+git clone --depth=1 https://github.com/xiaodoudou/luci-app-uugamebooster.git package/luci-app-uugamebooster
 git clone --depth=1 https://github.com/sirpdboy/luci-app-advanced.git package/luci-app-advanced
 # 移除 luci-app-advanced 自带的老版文件管理菜单入口，避免与官方新版 luci-app-filemanager 重复
 find package/luci-app-advanced -name "fileassistant.lua" -delete
@@ -18,12 +18,12 @@ find package/luci-app-advanced -name "fileassistant.lua" -delete
 find package/luci-app-uugamebooster -name "Makefile" -exec sed -i 's/+libstdcpp6/+libstdcpp/g' {} +
 # 确保 init 脚本在打包前自带可执行权限
 find package/luci-app-uugamebooster -path "*/init.d/*" -type f -exec chmod +x {} + 2>/dev/null || true
-# 修正 uugamebooster postinst 在离线打包环境 ($IPKG_INSTROOT 非空) 下直接访问 /etc/init.d/uuplugin 和 br-lan 报错的问题
+# 修正 uugamebooster postinst 在离线打包环境 ($IPKG_INSTROOT 非空) 下可能调用宿主命令报错的问题
 python3 - <<'PY'
 import glob, os, re
 
 patched = 0
-guard_make = 'if [ -n "$${IPKG_INSTROOT}" ]; then chmod +x "$${IPKG_INSTROOT}/etc/init.d/uuplugin" 2>/dev/null || true; exit 0; fi'
+guard_make = 'if [ -n "$${IPKG_INSTROOT}" ]; then chmod +x "$${IPKG_INSTROOT}/etc/init.d/uugamebooster" "$${IPKG_INSTROOT}/etc/init.d/uuplugin" 2>/dev/null || true; exit 0; fi'
 
 for mk in glob.glob('package/luci-app-uugamebooster/**/Makefile', recursive=True):
     with open(mk, 'r', encoding='utf-8', errors='ignore') as f:
@@ -58,7 +58,7 @@ for mk in glob.glob('package/luci-app-uugamebooster/**/Makefile', recursive=True
         with open(mk, 'w', encoding='utf-8', newline='\n') as f:
             f.write(new_content)
 
-guard_sh = 'if [ -n "${IPKG_INSTROOT}" ]; then chmod +x "${IPKG_INSTROOT}/etc/init.d/uuplugin" 2>/dev/null || true; exit 0; fi'
+guard_sh = 'if [ -n "${IPKG_INSTROOT}" ]; then chmod +x "${IPKG_INSTROOT}/etc/init.d/uugamebooster" "${IPKG_INSTROOT}/etc/init.d/uuplugin" 2>/dev/null || true; exit 0; fi'
 for root, _, files in os.walk('package/luci-app-uugamebooster'):
     for fn in files:
         if fn in ('postinst', 'postinst-pkg'):
