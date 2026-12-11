@@ -74,7 +74,7 @@ jobs:
 
       - name: Add third-party feeds and patch 112M DTS
         run: |
-          sed -i 's/\r$//' scripts/customize.sh files/etc/modules.conf files/etc/uci-defaults/99-zzz-custom-defaults files/etc/hotplug.d/iface/99-uuplugin configs/cudy_tr3000_v1_112m.config
+          sed -i 's/\r$//' scripts/customize.sh files/etc/modules.conf files/etc/sysctl.d/99-bbr.conf files/etc/uci-defaults/99-zzz-custom-defaults files/etc/hotplug.d/iface/99-uuplugin configs/cudy_tr3000_v1_112m.config
           chmod +x scripts/customize.sh
           ./scripts/customize.sh openwrt
 
@@ -123,7 +123,9 @@ jobs:
             CONFIG_PACKAGE_luci-app-uugamebooster \
             CONFIG_PACKAGE_libstdcpp \
             CONFIG_PACKAGE_luci-app-filemanager \
-            CONFIG_PACKAGE_luci-app-advanced; do
+            CONFIG_PACKAGE_luci-app-advanced \
+            CONFIG_PACKAGE_kmod-tcp-bbr \
+            CONFIG_PACKAGE_kmod-sched; do
             if grep -q "^${sym}=y$" .config; then
               echo "[OK] ${sym}=y"
             else
