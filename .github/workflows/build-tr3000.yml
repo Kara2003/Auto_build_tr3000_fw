@@ -128,6 +128,15 @@ jobs:
             fi
           done
 
+          # 严格校验 libustream-* 互斥，避免编译结束后在 package/install 报 /lib/libustream-ssl.so 冲突
+          USTREAM_CNT=$(grep -cE '^CONFIG_PACKAGE_libustream-(openssl|mbedtls|wolfssl)=y$' .config || true)
+          if [ "${USTREAM_CNT}" -gt 1 ]; then
+            echo "[ERROR] 检测到多个 libustream SSL 后端同时启用，会导致 /lib/libustream-ssl.so 冲突："
+            grep -E '^CONFIG_PACKAGE_(luci-ssl|libustream-)' .config || true
+            exit 1
+          fi
+          echo "[OK] libustream SSL 后端唯一 (count=${USTREAM_CNT}): $(grep -E '^CONFIG_PACKAGE_libustream-(openssl|mbedtls|wolfssl)=y$' .config | tr '\n' ' ' || true)"
+
       - name: Compute deterministic cache keys
         id: cache-keys
         run: |
