@@ -139,7 +139,7 @@ pkg_install_try \
   luci-app-ttyd luci-i18n-ttyd-zh-cn \
   luci-app-upnp luci-i18n-upnp-zh-cn \
   kmod-nft-tproxy kmod-nft-socket kmod-inet-diag kmod-tun kmod-nft-fullcone \
-  ip-full zram-swap ethtool nano libstdcpp6
+  iptables-nft iptables-mod-extra ip-full zram-swap ethtool nano libstdcpp6
 
 # ------------------------------------------------------------------------------
 # 2. 安装 Nikki (Mihomo) 官方源与插件

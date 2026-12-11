@@ -12,6 +12,8 @@ rm -rf package/vantage package/luci-app-uugamebooster package/luci-app-advanced
 git clone --depth=1 https://github.com/anothaDev/luci-theme-vantage.git package/vantage
 git clone --depth=1 https://github.com/lmq8267/luci-app-uugamebooster.git package/luci-app-uugamebooster
 git clone --depth=1 https://github.com/sirpdboy/luci-app-advanced.git package/luci-app-advanced
+# 移除 luci-app-advanced 自带的老版文件管理菜单入口，避免与官方新版 luci-app-filemanager 重复
+find package/luci-app-advanced -name "fileassistant.lua" -delete
 # 修正 uugamebooster Makefile 依赖写法 (+libstdcpp6 -> +libstdcpp，兼容 OpenWrt 24.10 buildroot)
 find package/luci-app-uugamebooster -name "Makefile" -exec sed -i 's/+libstdcpp6/+libstdcpp/g' {} +
 # 确保 init 脚本在打包前自带可执行权限
