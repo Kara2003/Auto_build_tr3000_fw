@@ -14,9 +14,10 @@
 - **分区布局**：自动适配 `0x5c0000 0x7000000`（112M UBI + 64 块 NMBM 保留区，与 `Cudy TR3000 v1 112M` 完全一致）
 - **预装插件**：
   - `luci-app-nikki`（Mihomo 透明代理 + TProxy/Socket/TUN 完整依赖，已升级 Go 26.x 工具链）
-  - `luci-theme-vantage` + `luci-app-vantage`（默认主题为 Vantage，登录后首页直接进入 Vantage 仪表盘）
-  - `luci-app-uugamebooster`（网易 UU 加速器，已修正 `libstdcpp6` -> `libstdcpp` 依赖）
-  - `luci-app-filemanager`（网页文件管理）、`luci-app-ttyd`（网页终端）、`luci-app-upnp`、`zram-swap`、`kmod-nft-fullcone`
+  - `luci-theme-vantage` + `luci-app-vantage` + 中文包（默认主题为 Vantage，登录后首页直接进入 Vantage 仪表盘）
+  - `luci-app-uugamebooster`（网易 UU 加速器，已修正 `libstdcpp` 依赖、离线 `postinst` 保护与 WAN 热插拔防抢跑）
+  - `luci-app-filemanager`（网页文件管理）、`luci-app-advanced`（Kwrt 同款高级设置文本编辑器）、`luci-app-ttyd`（网页终端）、`luci-app-upnp`、`zram-swap`、`kmod-nft-fullcone`
+- **附带 SSH 一键装机脚本**：`scripts/tr3000-setup.sh`（适合在纯净 24.10/25.12 底包上 2 分钟补装全部插件与设置）
 - **默认配置**：
   - 主机名 `VSnet`、LAN IP `192.168.31.1`、时区 `Asia/Shanghai`、简体中文
   - 默认内置 `/etc/modules.conf` 开启 `mt7915e wed_enable=Y`（WED 无线硬件卸载）及软硬件流量卸载

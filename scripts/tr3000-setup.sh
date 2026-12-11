@@ -112,7 +112,9 @@ fetch_gh_release_assets() {
   fi
 
   ucode -l fs -e "
-    let d = json(readfile('${api_json}'));
+    let raw = fs.readfile('${api_json}');
+    if (!raw) exit(1);
+    let d = json(raw);
     let re = /${pattern}/;
     for (let a in (d.assets || [])) {
       if (a.name && match(a.name, re) && a.browser_download_url) {
@@ -144,43 +146,56 @@ pkg_install_try \
 # ------------------------------------------------------------------------------
 log "[2/5] 添加 Nikki 官方软件源并安装 nikki"
 NIKKI_FEED_URL="${GH_PROXY}https://github.com/nikkinikki-org/OpenWrt-nikki/raw/refs/heads/main/feed.sh"
-if fetch_file "${NIKKI_FEED_URL}" "${TMP_DIR}/nikki-feed.sh"; then
-  sh "${TMP_DIR}/nikki-feed.sh"
-  pkg_update
+if fetch_file "${NIKKI_FEED_URL}" "${TMP_DIR}/nikki-feed.sh" && sh "${TMP_DIR}/nikki-feed.sh"; then
+  pkg_update || warn "刷新 Nikki 软件源失败"
   pkg_install_try nikki luci-app-nikki luci-i18n-nikki-zh-cn
 else
-  warn "拉取 Nikki feed.sh 失败，请检查网络或配置 GH_PROXY 后重试。"
+  warn "配置 Nikki 软件源失败，跳过并继续后续步骤（可稍后手动重试）。"
 fi
 
 # ------------------------------------------------------------------------------
-# 3. 安装 Vantage 主题 + 仪表盘，并设为默认首页
+# 3. 安装 Vantage 主题 + 仪表盘（含中文包，严格排除与硬件卸载冲突的 -traffic/-aps/-tailscale 插件），并设为默认首页
 # ------------------------------------------------------------------------------
 log "[3/5] 下载并安装 Vantage 主题与实时仪表盘"
-VANTAGE_URLS=$(fetch_gh_release_assets "anothaDev/luci-theme-vantage" "^luci-(theme|app)-vantage.*\\.${PKG_EXT}\$" || true)
+VANTAGE_URLS=$(fetch_gh_release_assets "anothaDev/luci-theme-vantage" "^(luci-(theme|app)-vantage|luci-i18n-vantage(-theme)?-zh-cn)[-_][0-9].*\\.${PKG_EXT}\$" || true)
 if [ -n "${VANTAGE_URLS}" ]; then
   VANTAGE_FILES=""
+  VANTAGE_DL_OK=1
   for u in ${VANTAGE_URLS}; do
     fn="${TMP_DIR}/$(basename "${u}")"
     echo "Downloading ${u} ..."
-    fetch_file "${GH_PROXY}${u}" "${fn}"
-    VANTAGE_FILES="${VANTAGE_FILES} ${fn}"
+    if fetch_file "${GH_PROXY}${u}" "${fn}"; then
+      VANTAGE_FILES="${VANTAGE_FILES} ${fn}"
+    else
+      warn "下载失败: ${u}"
+      VANTAGE_DL_OK=0
+    fi
   done
-  # shellcheck disable=SC2086
-  pkg_install_local ${VANTAGE_FILES}
+  if [ "${VANTAGE_DL_OK}" = "1" ] && [ -n "${VANTAGE_FILES}" ]; then
+    # shellcheck disable=SC2086
+    pkg_install_local ${VANTAGE_FILES} || warn "Vantage 安装存在部分警告，请检查输出"
+  fi
 
-  VANTAGE_MENU="/usr/share/luci/menu.d/luci-app-vantage.json"
-  if [ -f "${VANTAGE_MENU}" ]; then
+  VANTAGE_MENU=""
+  for cand in /usr/share/luci/menu.d/zz-luci-app-vantage.json /usr/share/luci/menu.d/luci-app-vantage.json; do
+    if [ -f "${cand}" ]; then
+      VANTAGE_MENU="${cand}"
+      break
+    fi
+  done
+  if [ -n "${VANTAGE_MENU}" ]; then
     ucode -l fs -e "
       let f = '${VANTAGE_MENU}';
-      let d = json(readfile(f));
+      let raw = fs.readfile(f);
+      if (!raw) exit(1);
+      let d = json(raw);
       for (let k in d) {
         if (type(d[k]) == 'object' && index(k, 'admin/') == 0 && length(split(k, '/')) == 2) {
           d[k].order = 0;
         }
       }
-      writefile(f, sprintf('%.2J\n', d));
-    "
-    echo "已将 Vantage 仪表盘设为默认首页 (order: 0)"
+      fs.writefile(f, sprintf('%.2J\n', d));
+    " && echo "已将 Vantage 仪表盘设为默认首页 (${VANTAGE_MENU}, order: 0)" || warn "修改 Vantage 菜单顺序失败"
   fi
 else
   warn "未找到匹配 .${PKG_EXT} 的 Vantage Release 包，跳过安装。"
@@ -195,22 +210,33 @@ if [ -n "${UU_URLS}" ]; then
   for u in ${UU_URLS}; do
     fn="${TMP_DIR}/$(basename "${u}")"
     echo "Downloading ${u} ..."
-    fetch_file "${GH_PROXY}${u}" "${fn}"
-    pkg_install_local "${fn}"
+    if fetch_file "${GH_PROXY}${u}" "${fn}"; then
+      pkg_install_local "${fn}" || warn "UU 加速器安装存在报错，请检查输出"
+    else
+      warn "下载 UU 加速器失败: ${u}"
+    fi
     break
   done
   chmod +x /etc/init.d/uuplugin 2>/dev/null || true
-  # 写入 WAN 上线热插拔钩子：解决开机抢跑在 WAN 联网前导致首次下载 uu.tar.gz 失败的问题
+  # 写入 WAN 上线热插拔钩子：仅在 UCI 启用且未运行时加锁延迟补拉起
   mkdir -p /etc/hotplug.d/iface
   cat > /etc/hotplug.d/iface/99-uuplugin <<'EOF'
 #!/bin/sh
 [ "$ACTION" = "ifup" ] || exit 0
 [ "$INTERFACE" = "wan" ] || exit 0
 [ -x /etc/init.d/uuplugin ] || exit 0
+[ "$(uci -q get uuplugin.@uuplugin[0].enabled)" = "1" ] || exit 0
 pidof uuplugin >/dev/null 2>&1 && exit 0
-if /etc/init.d/uuplugin enabled 2>/dev/null; then
-  (sleep 2; /etc/init.d/uuplugin restart) >/dev/null 2>&1 &
-fi
+(
+  LOCKDIR="/var/lock/uuplugin-hotplug.lock"
+  mkdir -p /var/lock
+  mkdir "${LOCKDIR}" 2>/dev/null || exit 0
+  trap 'rmdir "${LOCKDIR}" 2>/dev/null || true' EXIT
+  sleep 10
+  [ "$(uci -q get uuplugin.@uuplugin[0].enabled)" = "1" ] || exit 0
+  pidof uuplugin >/dev/null 2>&1 && exit 0
+  /etc/init.d/uuplugin restart
+) >/dev/null 2>&1 &
 EOF
   chmod +x /etc/hotplug.d/iface/99-uuplugin
 else

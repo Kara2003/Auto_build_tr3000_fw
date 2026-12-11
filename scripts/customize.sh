@@ -76,10 +76,10 @@ print(f"Total uugamebooster postinst blocks patched: {patched}")
 PY
 
 echo ">>> [2/4] 调整 Vantage 仪表盘默认首页优先级 (order: 0)"
-VANTAGE_MENU=$(find package/vantage -path "*/menu.d/luci-app-vantage.json" | head -n 1 || true)
+# 精准定位 luci-app-vantage 正式包内的 menu.d（实际文件名为 zz-luci-app-vantage.json，避免误匹配 prototypes/）
+VANTAGE_MENU=$(find package/vantage/luci-app-vantage -path "*/menu.d/*.json" | head -n 1 || true)
 if [ -n "${VANTAGE_MENU}" ]; then
   echo "Found vantage menu: ${VANTAGE_MENU}"
-  # 仅修改 menu.d 中顶层 admin/* 菜单项的 order 为 0（避免误改子菜单和 rpcd/acl.d）
   python3 - "${VANTAGE_MENU}" <<'PY'
 import json, sys
 path = sys.argv[1]
@@ -94,7 +94,7 @@ with open(path, 'w', encoding='utf-8') as f:
 print("Updated menu order to 0 in", path)
 PY
 else
-  echo "WARN: 未在 package/vantage 下找到 menu.d/*.json，跳过首页优先级修改"
+  echo "WARN: 未在 package/vantage/luci-app-vantage 下找到 menu.d/*.json，跳过首页优先级修改"
 fi
 
 echo ">>> [3/4] 适配 Cudy TR3000 v1 112M UBI 分区 (0x5c0000 0x7000000，保留 NMBM)"
@@ -135,11 +135,11 @@ path = sys.argv[1]
 with open(path, 'r', encoding='utf-8') as f:
     content = f.read()
 
-pattern = re.compile(r'(define Device/cudy_tr3000-v1\b.*?endef)', re.S)
+pattern = re.compile(r'(define Device/cudy_tr3000-v1(?:\s|$).*?endef)', re.S)
 m = pattern.search(content)
 if not m:
-    print("WARN: 未找到 Device/cudy_tr3000-v1 定义块")
-    sys.exit(0)
+    print("ERROR: 未找到 Device/cudy_tr3000-v1 定义块")
+    sys.exit(1)
 
 block = m.group(1)
 new_block = re.sub(r'IMAGE_SIZE\s*:=\s*65536k', 'IMAGE_SIZE := 114688k', block)

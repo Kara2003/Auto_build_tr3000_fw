@@ -48,7 +48,7 @@ jobs:
 
     steps:
       - name: Checkout build scripts
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Free disk space on runner
         run: |
@@ -66,12 +66,14 @@ jobs:
             device-tree-compiler libelf-dev squashfs-tools
 
       - name: Clone ImmortalWrt (${{ inputs.branch }})
+        env:
+          BRANCH: ${{ inputs.branch }}
         run: |
-          git clone --depth=1 -b "${{ inputs.branch }}" https://github.com/immortalwrt/immortalwrt.git openwrt
+          git clone --depth=1 -b "${BRANCH}" https://github.com/immortalwrt/immortalwrt.git openwrt
 
       - name: Add third-party feeds and patch 112M DTS
         run: |
-          sed -i 's/\r$//' scripts/customize.sh files/etc/modules.conf files/etc/uci-defaults/99-custom-defaults files/etc/hotplug.d/iface/99-uuplugin configs/cudy_tr3000_v1_112m.config
+          sed -i 's/\r$//' scripts/customize.sh files/etc/modules.conf files/etc/uci-defaults/99-zzz-custom-defaults files/etc/hotplug.d/iface/99-uuplugin configs/cudy_tr3000_v1_112m.config
           chmod +x scripts/customize.sh
           ./scripts/customize.sh openwrt
 
@@ -96,12 +98,12 @@ jobs:
         run: |
           mkdir -p openwrt/files
           cp -r files/* openwrt/files/
-          sed -i "s|__HOSTNAME__|${HOSTNAME}|g" openwrt/files/etc/uci-defaults/99-custom-defaults
-          sed -i "s|__LAN_IP__|${LAN_IP}|g" openwrt/files/etc/uci-defaults/99-custom-defaults
+          sed -i "s|__HOSTNAME__|${HOSTNAME}|g" openwrt/files/etc/uci-defaults/99-zzz-custom-defaults
+          sed -i "s|__LAN_IP__|${LAN_IP}|g" openwrt/files/etc/uci-defaults/99-zzz-custom-defaults
           if [ "${ENABLE_WED}" != "true" ]; then
             rm -f openwrt/files/etc/modules.conf
           fi
-          chmod +x openwrt/files/etc/uci-defaults/99-custom-defaults
+          chmod +x openwrt/files/etc/uci-defaults/99-zzz-custom-defaults
           chmod +x openwrt/files/etc/hotplug.d/iface/99-uuplugin
 
           cp configs/cudy_tr3000_v1_112m.config openwrt/.config
@@ -141,6 +143,9 @@ jobs:
 
       - name: Compute deterministic cache keys
         id: cache-keys
+        env:
+          CACHE_VER: ${{ inputs.cache_version }}
+          BRANCH: ${{ inputs.branch }}
         run: |
           # 仅对路径、tools/、toolchain/ 与工具链相关配置项做哈希：
           # 普通插件增减/上游其他机型提交不会破坏工具链缓存；一旦 GCC/musl/tools 变化则自动重编
@@ -157,12 +162,12 @@ jobs:
           CONFIG_HASH=$(sha256sum configs/cudy_tr3000_v1_112m.config | cut -c1-12)
 
           echo "toolchain_hash=${TOOLCHAIN_HASH}" >> "$GITHUB_OUTPUT"
-          echo "toolchain_key=tr3000-tc-${{ inputs.cache_version }}-${{ inputs.branch }}-${TOOLCHAIN_HASH}" >> "$GITHUB_OUTPUT"
-          echo "dl_prefix_cfg=tr3000-dl-${{ inputs.cache_version }}-${{ inputs.branch }}-${CONFIG_HASH}-" >> "$GITHUB_OUTPUT"
-          echo "dl_prefix_branch=tr3000-dl-${{ inputs.cache_version }}-${{ inputs.branch }}-" >> "$GITHUB_OUTPUT"
-          echo "dl_key=tr3000-dl-${{ inputs.cache_version }}-${{ inputs.branch }}-${CONFIG_HASH}-${{ github.run_id }}" >> "$GITHUB_OUTPUT"
-          echo "ccache_prefix=tr3000-cc-${{ inputs.cache_version }}-${{ inputs.branch }}-${TOOLCHAIN_HASH}-" >> "$GITHUB_OUTPUT"
-          echo "ccache_key=tr3000-cc-${{ inputs.cache_version }}-${{ inputs.branch }}-${TOOLCHAIN_HASH}-${{ github.run_id }}" >> "$GITHUB_OUTPUT"
+          echo "toolchain_key=tr3000-tc-${CACHE_VER}-${BRANCH}-${TOOLCHAIN_HASH}" >> "$GITHUB_OUTPUT"
+          echo "dl_prefix_cfg=tr3000-dl-${CACHE_VER}-${BRANCH}-${CONFIG_HASH}-" >> "$GITHUB_OUTPUT"
+          echo "dl_prefix_branch=tr3000-dl-${CACHE_VER}-${BRANCH}-" >> "$GITHUB_OUTPUT"
+          echo "dl_key=tr3000-dl-${CACHE_VER}-${BRANCH}-${CONFIG_HASH}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
+          echo "ccache_prefix=tr3000-cc-${CACHE_VER}-${BRANCH}-${TOOLCHAIN_HASH}-" >> "$GITHUB_OUTPUT"
+          echo "ccache_key=tr3000-cc-${CACHE_VER}-${BRANCH}-${TOOLCHAIN_HASH}-${{ github.run_id }}-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
 
           echo "TOOLCHAIN_HASH=${TOOLCHAIN_HASH}"
           echo "CONFIG_HASH=${CONFIG_HASH}"
@@ -170,7 +175,7 @@ jobs:
       - name: Restore Toolchain Cache
         if: ${{ inputs.use_cache }}
         id: restore-toolchain
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: |
             openwrt/staging_dir/host
@@ -180,7 +185,7 @@ jobs:
       - name: Restore Downloads Cache (dl)
         if: ${{ inputs.use_cache }}
         id: restore-dl
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: openwrt/dl
           key: ${{ steps.cache-keys.outputs.dl_key }}
@@ -191,7 +196,7 @@ jobs:
       - name: Restore ccache
         if: ${{ inputs.use_cache }}
         id: restore-ccache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: openwrt/.ccache
           key: ${{ steps.cache-keys.outputs.ccache_key }}
@@ -210,7 +215,7 @@ jobs:
           EOF
 
           mkdir -p openwrt/dl
-          DL_HASH_BEFORE=$(cd openwrt && find dl -maxdepth 2 -type f | LC_ALL=C sort | sha256sum | cut -c1-16)
+          DL_HASH_BEFORE=$(cd openwrt && find dl -type f | LC_ALL=C sort | sha256sum | cut -c1-16)
           echo "hash=${DL_HASH_BEFORE}" >> "$GITHUB_OUTPUT"
 
       - name: Download packages
@@ -225,23 +230,6 @@ jobs:
           # 仅清理 dl 根目录下的损坏小文件，避免误删 dl/go-mod-cache 中的 .info/.mod 文件
           find dl -maxdepth 1 -type f -size -1024c -exec ls -l {} \;
           find dl -maxdepth 1 -type f -size -1024c -exec rm -f {} \;
-
-          DL_HASH_AFTER=$(find dl -maxdepth 2 -type f 2>/dev/null | LC_ALL=C sort | sha256sum | cut -c1-16)
-          if [ "${DL_HASH_AFTER}" != "${{ steps.dl-before.outputs.hash }}" ]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-            echo ">>> 检测到新增下载包，本轮将更新 dl 缓存。"
-          else
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo ">>> dl 目录无变化，跳过重复上传。"
-          fi
-
-      - name: Save Downloads Cache (dl)
-        if: ${{ inputs.use_cache && steps.dl-after.outputs.changed == 'true' }}
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: openwrt/dl
-          key: ${{ steps.cache-keys.outputs.dl_key }}
 
       - name: Restore toolchain stamps before compile
         run: |
@@ -310,17 +298,39 @@ jobs:
       - name: Save Toolchain Cache
         if: ${{ inputs.use_cache && !cancelled() && steps.stage-tc.outputs.ready == 'true' }}
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: |
             openwrt/staging_dir/host
             openwrt/staging_dir/toolchain-*
           key: ${{ steps.cache-keys.outputs.toolchain_key }}
 
+      - name: Check Downloads Cache (dl) changes
+        id: dl-check
+        if: ${{ inputs.use_cache && !cancelled() && steps.dl-after.outcome == 'success' }}
+        run: |
+          # 在编译结束后再检查 dl（同时覆盖编译期写入的 dl/go-mod-cache）
+          DL_HASH_AFTER=$(cd openwrt && find dl -type f | LC_ALL=C sort | sha256sum | cut -c1-16)
+          if [ "${DL_HASH_AFTER}" != "${{ steps.dl-before.outputs.hash }}" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo ">>> 检测到新增下载包（含 go-mod-cache），本轮将更新 dl 缓存。"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo ">>> dl 目录无变化，跳过重复上传。"
+          fi
+
+      - name: Save Downloads Cache (dl)
+        if: ${{ inputs.use_cache && !cancelled() && steps.dl-check.outputs.changed == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: openwrt/dl
+          key: ${{ steps.cache-keys.outputs.dl_key }}
+
       - name: Save ccache
         if: ${{ inputs.use_cache && !cancelled() && steps.dl-after.outcome == 'success' }}
         continue-on-error: true
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: openwrt/.ccache
           key: ${{ steps.cache-keys.outputs.ccache_key }}
@@ -335,7 +345,7 @@ jobs:
           ls artifact/*sysupgrade* >/dev/null
 
       - name: Upload firmware artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ImmortalWrt-24.10-Cudy-TR3000-v1-112M
           path: artifact/
@@ -345,15 +355,20 @@ jobs:
         if: ${{ inputs.publish_release }}
         env:
           GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ inputs.branch }}
+          HOSTNAME: ${{ inputs.hostname }}
+          LAN_IP: ${{ inputs.lan_ip }}
+          ENABLE_WED: ${{ inputs.enable_wed }}
+          TC_HIT: ${{ steps.restore-toolchain.outputs.cache-hit || 'false' }}
         run: |
-          TAG="TR3000-24.10-$(TZ=Asia/Shanghai date +%Y%m%d)-r${{ github.run_number }}"
+          TAG="TR3000-24.10-$(TZ=Asia/Shanghai date +%Y%m%d)-r${{ github.run_number }}-${{ github.run_attempt }}"
           TITLE="ImmortalWrt 24.10 Cudy TR3000 v1 112M (${TAG})"
           NOTES=$(cat <<EOF
-          - **Branch**: \`${{ inputs.branch }}\`
-          - **Hostname**: \`${{ inputs.hostname }}\`
-          - **LAN IP**: \`${{ inputs.lan_ip }}\`
-          - **WED**: \`${{ inputs.enable_wed }}\`
-          - **Toolchain Cache Hit**: \`${{ steps.restore-toolchain.outputs.cache-hit || 'false' }}\`
+          - **Branch**: \`${BRANCH}\`
+          - **Hostname**: \`${HOSTNAME}\`
+          - **LAN IP**: \`${LAN_IP}\`
+          - **WED**: \`${ENABLE_WED}\`
+          - **Toolchain Cache Hit**: \`${TC_HIT}\`
           - **Pre-installed**: \`luci-app-nikki\`, \`luci-theme-vantage\`, \`luci-app-vantage\`, \`luci-app-uugamebooster\`, \`luci-app-filemanager\`, \`luci-app-advanced\`, \`luci-app-ttyd\`, \`luci-app-upnp\`, \`zram-swap\`
           EOF
           )

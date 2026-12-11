@@ -1,6 +1,6 @@
 #!/bin/sh
 
-# 1. 设置默认 LAN IP、主机名、时区与中文
+# 1. 设置默认 LAN IP、主机名、时区与中文（文件名 99-zzz-* 确保排在 ImmortalWrt 99-default-settings 之后，避免语言被覆盖回 auto）
 uci set network.lan.ipaddr='__LAN_IP__'
 uci commit network
 
